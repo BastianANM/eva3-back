@@ -44,6 +44,10 @@ def catalogo(request):
     })
 
 
+def api_demo(request):
+    return render(request, "barberia/api_demo.html")
+
+
 def detalle_servicio(request, slug):
     servicio = get_object_or_404(
         Servicio.objects.select_related("especialidad"),

@@ -1,12 +1,110 @@
 from datetime import timedelta
+from io import StringIO
+from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from .models import Barbero, Especialidad, Servicio, SolicitudReserva
 from .services import SESSION_KEY
+
+
+class ServicioAPITests(TestCase):
+    def setUp(self):
+        self.especialidad = Especialidad.objects.create(nombre="Corte API", slug="corte-api")
+        self.servicio = Servicio.objects.create(
+            especialidad=self.especialidad,
+            codigo="API-01",
+            nombre="Servicio API",
+            slug="servicio-api",
+            descripcion="Servicio para probar la API.",
+            precio=10000,
+            duracion_minutos=30,
+        )
+        self.client = APIClient()
+        user_model = get_user_model()
+        self.limited_user = user_model.objects.create_user(username="operador_api", password="StrongTestPassword456!")
+        group = Group.objects.create(name="API solo lectura")
+        permission = Permission.objects.get(content_type__app_label="barberia", codename="view_servicio")
+        group.permissions.add(permission)
+        self.limited_user.groups.add(group)
+
+    @patch.dict("os.environ", {
+        "DJANGO_SUPERUSER_PASSWORD": "SuperSecureProvisioningPass123!",
+        "DEMO_USER_PASSWORD": "LimitedProvisioningPass456!",
+    })
+    def test_comando_crea_cuentas_y_grupo_de_solo_lectura(self):
+        call_command("provisionar_usuarios_demo", stdout=StringIO())
+
+        admin_user = get_user_model().objects.get(username="admin")
+        limited_user = get_user_model().objects.get(username="operador_api")
+        self.assertTrue(admin_user.is_superuser)
+        self.assertFalse(limited_user.is_superuser)
+        self.assertFalse(limited_user.is_staff)
+        self.assertEqual(
+            set(limited_user.get_all_permissions()),
+            {"barberia.view_servicio"},
+        )
+
+    def test_api_requiere_autenticacion(self):
+        response = self.client.get(reverse("servicio-list"))
+        self.assertEqual(response.status_code, 401)
+
+    def test_interfaz_de_consumo_de_api_esta_disponible(self):
+        response = self.client.get(reverse("api_demo"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Consultar servicios")
+
+    def test_jwt_permite_al_usuario_limitado_consultar_servicios(self):
+        token_response = self.client.post(reverse("token_obtain_pair"), {
+            "username": "operador_api",
+            "password": "StrongTestPassword456!",
+        })
+        self.assertEqual(token_response.status_code, 200)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token_response.data['access']}")
+
+        response = self.client.get(reverse("servicio-list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data[0]["codigo"], self.servicio.codigo)
+
+    def test_usuario_limitado_no_puede_modificar_servicios(self):
+        self.client.force_authenticate(user=self.limited_user)
+        detail_url = reverse("servicio-detail", args=[self.servicio.pk])
+        payload = {"nombre": "Servicio cambiado"}
+
+        self.assertEqual(self.client.post(reverse("servicio-list"), {}).status_code, 403)
+        self.assertEqual(self.client.patch(detail_url, payload).status_code, 403)
+        self.assertEqual(self.client.delete(detail_url).status_code, 403)
+
+    def test_superusuario_puede_completar_crud_de_servicios(self):
+        admin_user = get_user_model().objects.create_superuser(
+            username="admin_api",
+            email="admin@example.test",
+            password="StrongAdminPassword456!",
+        )
+        self.client.force_authenticate(user=admin_user)
+        list_url = reverse("servicio-list")
+        create_response = self.client.post(list_url, {
+            "especialidad": self.especialidad.pk,
+            "codigo": "API-02",
+            "nombre": "Nuevo servicio",
+            "descripcion": "Creado desde la API.",
+            "precio": "12000",
+            "duracion_minutos": 40,
+        }, format="json")
+        self.assertEqual(create_response.status_code, 201)
+        detail_url = reverse("servicio-detail", args=[create_response.data["id"]])
+
+        update_response = self.client.patch(detail_url, {"nombre": "Servicio actualizado"}, format="json")
+        self.assertEqual(update_response.status_code, 200)
+        self.assertEqual(update_response.data["nombre"], "Servicio actualizado")
+        self.assertEqual(self.client.delete(detail_url).status_code, 204)
 
 
 class BarberiaFlowTests(TestCase):

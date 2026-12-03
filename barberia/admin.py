@@ -5,7 +5,7 @@ from .models import Barbero, DetalleReserva, Especialidad, Perfil, Servicio, Sol
 
 admin.site.site_header = "Navaja Norte - Panel de Control"
 admin.site.site_title = "Navaja Norte Admin"
-admin.site.index_title = "Gestión Operativa de Recursos y Servicios"
+admin.site.index_title = "Bienvenido al panel de administración de Navaja Norte"
 
 
 @admin.register(Servicio)

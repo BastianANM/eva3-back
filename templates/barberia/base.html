@@ -16,6 +16,7 @@
       <div class="collapse navbar-collapse" id="mainNav">
         <div class="navbar-nav ms-auto align-items-lg-center gap-lg-3">
           <a class="nav-link" href="{% url 'catalogo' %}">Servicios</a>
+          <a class="nav-link" href="{% url 'api_demo' %}">API</a>
           <a class="nav-link reservation-link" href="{% url 'reserva' %}">Mi solicitud <span class="reservation-count">{{ reserva_count }}</span></a>
           {% if user.is_authenticated %}
             <a class="nav-link" href="{% url 'perfil' %}">Mi perfil</a>
